@@ -1,0 +1,65 @@
+name: Sync Feishu inventory
+
+on:
+  schedule:
+    # GitHub Actions 使用 UTC。每 10 分钟运行一次；北京时间约每 10 分钟刷新。
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-feishu-inventory
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Validate required secrets
+        env:
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_SPREADSHEET_TOKEN: ${{ secrets.FEISHU_SPREADSHEET_TOKEN }}
+        run: |
+          missing=()
+          [ -n "$FEISHU_APP_ID" ] || missing+=("FEISHU_APP_ID")
+          [ -n "$FEISHU_APP_SECRET" ] || missing+=("FEISHU_APP_SECRET")
+          [ -n "$FEISHU_SPREADSHEET_TOKEN" ] || missing+=("FEISHU_SPREADSHEET_TOKEN")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "Missing GitHub Secrets: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Fetch Feishu sheet and write CSV
+        env:
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_SPREADSHEET_TOKEN: ${{ secrets.FEISHU_SPREADSHEET_TOKEN }}
+          FEISHU_SHEET_ID: ${{ secrets.FEISHU_SHEET_ID }}
+          FEISHU_RANGE: ${{ vars.FEISHU_RANGE }}
+          FEISHU_OUTPUT_PATH: data/inventory.csv
+        run: node scripts/sync-feishu-inventory.mjs
+
+      - name: Commit updated inventory CSV
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/inventory.csv
+          if git diff --cached --quiet; then
+            echo "No inventory CSV changes."
+          else
+            git commit -m "chore: sync Feishu inventory $(date -u +'%Y-%m-%d %H:%M UTC')"
+            git push
+          fi
