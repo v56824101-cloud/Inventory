@@ -1,0 +1,18 @@
+# Netlify 部署配置：库存看板静态页 + 飞书只读代理 Function
+# 文档：docs/飞书实时同步部署指南.md
+
+[build]
+  # 静态站点根目录（index.html / config.js / data/ 都在本目录）
+  publish = "."
+
+[functions]
+  # Netlify Function 目录（netlify/functions/inventory.mjs）
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+# 可选：让前端也能用 /api/inventory 访问函数（同域 200 重写转发）。
+# 若 config.js 的 proxyUrl 直接写 /.netlify/functions/inventory，则无需此 redirect。
+[[redirects]]
+  from = "/api/inventory"
+  to = "/.netlify/functions/inventory"
+  status = 200

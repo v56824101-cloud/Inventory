@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>库存实时看板</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='14' y='26' width='72' height='60' rx='9' fill='%230f766e'/%3E%3Cpath d='M14 46h72' stroke='white' stroke-width='6'/%3E%3Cpath d='M50 26v20' stroke='white' stroke-width='6'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#f3f5f7; --card:#ffffff; --ink:#1f2937; --muted:#6b7280; --faint:#9ca3af;
+    --line:#e6e9ee; --brand:#0f766e; --brand-dark:#0d5d57; --brand-soft:#e6f4f2;
+    --ok:#15803d; --ok-bg:#dcfce7; --low:#b45309; --low-bg:#fef3c7;
+    --out:#b91c1c; --out-bg:#fee2e2; --info:#1d4ed8; --info-bg:#dbeafe;
+    --shadow:0 1px 2px rgba(16,24,40,.05),0 4px 16px rgba(16,24,40,.06);
+    --radius:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%;max-width:100%;overflow-x:hidden}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--ink);font-size:15px;line-height:1.55;max-width:100%;overflow-x:hidden;
+  }
+  .wrap{max-width:1280px;margin:0 auto;padding:22px 20px 48px}
+
+  /* ---------- 顶部 ---------- */
+  .topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+  .brand h1{font-size:22px;font-weight:750;letter-spacing:.2px;display:flex;align-items:center;gap:10px}
+  .brand h1 .logo{width:30px;height:30px;border-radius:9px;background:var(--brand);display:inline-flex;align-items:center;justify-content:center;flex:none}
+  .brand h1 .logo svg{width:18px;height:18px}
+  .brand .sub{color:var(--muted);font-size:13px;margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+  .dot.ok{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.15)}
+  .dot.err{background:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.15)}
+  .dot.wait{background:#d97706;box-shadow:0 0 0 3px rgba(217,119,6,.15)}
+  .top-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .sync-time{font-size:13px;color:var(--muted);background:var(--card);border:1px solid var(--line);padding:7px 12px;border-radius:10px;white-space:nowrap}
+  .switch-wrap{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);background:var(--card);border:1px solid var(--line);padding:7px 12px;border-radius:10px;cursor:pointer;user-select:none}
+  .switch{position:relative;width:38px;height:22px;flex:none}
+  .switch input{opacity:0;width:0;height:0}
+  .slider{position:absolute;inset:0;background:#cbd5e1;border-radius:999px;transition:.2s}
+  .slider::before{content:"";position:absolute;width:18px;height:18px;left:2px;top:2px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+  .switch input:checked + .slider{background:var(--brand)}
+  .switch input:checked + .slider::before{transform:translateX(16px)}
+  .btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);
+    padding:8px 14px;border-radius:10px;font-size:13.5px;font-weight:600;cursor:pointer;transition:.15s;white-space:nowrap}
+  .btn:hover{border-color:var(--brand);color:var(--brand)}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  .btn.primary:hover{background:var(--brand-dark);color:#fff}
+  .btn .spin{width:14px;height:14px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;display:none}
+  .btn.loading .spin{display:inline-block;animation:rot .7s linear infinite}
+  @keyframes rot{to{transform:rotate(360deg)}}
+
+  /* ---------- 统计卡 ---------- */
+  .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow)}
+  .stat .label{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
+  .stat .value{font-size:26px;font-weight:750;margin-top:4px;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+  .stat .value small{font-size:13px;font-weight:600;color:var(--faint);margin-left:3px}
+  .stat.warn .value{color:var(--low)} .stat.danger .value{color:var(--out)} .stat.brand .value{color:var(--brand)}
+
+  /* ---------- 工具栏 ---------- */
+  .toolbar{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+    padding:12px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+  .search{position:relative;flex:1 1 210px;min-width:180px}
+  .search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--faint);pointer-events:none}
+  .search input{width:100%;padding:9px 12px 9px 34px;border:1px solid var(--line);border-radius:10px;font-size:14px;outline:none;transition:.15s;background:#fbfcfd}
+  .search input:focus{border-color:var(--brand);background:#fff;box-shadow:0 0 0 3px rgba(15,118,110,.12)}
+  select{padding:9px 30px 9px 12px;border:1px solid var(--line);border-radius:10px;font-size:13.5px;color:var(--ink);
+    background:#fbfcfd url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
+    appearance:none;-webkit-appearance:none;outline:none;cursor:pointer;max-width:170px}
+  select:focus{border-color:var(--brand);background-color:#fff}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fbfcfd}
+  .seg button{border:0;background:transparent;padding:9px 14px;font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  .seg button.active{background:var(--brand);color:#fff}
+  .result-count{font-size:13px;color:var(--muted);margin-left:auto;white-space:nowrap}
+
+  /* ---------- 提示条 ---------- */
+  .banner{display:none;align-items:center;gap:10px;border-radius:12px;padding:11px 14px;font-size:13.5px;margin-bottom:14px;border:1px solid}
+  .banner.show{display:flex}
+  .banner.err{background:var(--out-bg);border-color:#fecaca;color:#991b1b}
+  .banner.warn{background:var(--low-bg);border-color:#fde68a;color:#92400e}
+  .banner .b-close{margin-left:auto;background:none;border:0;cursor:pointer;color:inherit;font-size:16px;line-height:1;padding:2px 6px}
+
+  /* ---------- 分组视图 ---------- */
+  .wh-group{margin-bottom:22px}
+  .wh-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:4px 2px 10px}
+  .wh-name{font-size:16.5px;font-weight:750;display:flex;align-items:center;gap:9px}
+  .wh-name .wh-ico{width:26px;height:26px;border-radius:8px;background:var(--brand-soft);color:var(--brand);display:inline-flex;align-items:center;justify-content:center;flex:none}
+  .wh-name .wh-ico svg{width:15px;height:15px}
+  .wh-meta{font-size:12.5px;color:var(--muted);font-weight:500}
+  .wh-chips{display:flex;gap:7px;flex-wrap:wrap}
+  .chip{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px}
+  .chip.out{background:var(--out-bg);color:var(--out)}
+  .chip.low{background:var(--low-bg);color:var(--low)}
+  .chip.ok{background:var(--ok-bg);color:var(--ok)}
+  .cat-block{margin-bottom:16px}
+  .cat-title{font-size:13.5px;font-weight:700;color:#374151;margin:6px 2px 9px;display:flex;align-items:center;gap:8px}
+  .cat-title::before{content:"";width:4px;height:14px;border-radius:2px;background:var(--brand)}
+  .cat-title .cnt{color:var(--faint);font-weight:500;font-size:12.5px}
+  .card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:12px}
+  .stock-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 15px;box-shadow:var(--shadow);
+    border-left:4px solid var(--ok);display:flex;flex-direction:column;gap:9px;transition:transform .12s,box-shadow .12s}
+  .stock-card:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(16,24,40,.1)}
+  .stock-card.is-low{border-left-color:var(--low)}
+  .stock-card.is-out{border-left-color:var(--out)}
+  .card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+  .card-name{font-size:14.5px;font-weight:700;line-height:1.4}
+  .badge{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;flex:none}
+  .badge.ok{background:var(--ok-bg);color:var(--ok)}
+  .badge.low{background:var(--low-bg);color:var(--low)}
+  .badge.out{background:var(--out-bg);color:var(--out)}
+  .card-sku{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .card-stock{display:flex;align-items:baseline;gap:7px}
+  .card-stock .num{font-size:27px;font-weight:800;letter-spacing:-.5px;font-variant-numeric:tabular-nums;line-height:1.1}
+  .stock-card.is-out .card-stock .num{color:var(--out)}
+  .stock-card.is-low .card-stock .num{color:var(--low)}
+  .card-stock .lbl{font-size:12px;color:var(--faint)}
+  .bar{height:6px;border-radius:999px;background:#eef1f4;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:999px;background:var(--ok);transition:width .4s}
+  .stock-card.is-low .bar i{background:var(--low)}
+  .stock-card.is-out .bar i{background:var(--out)}
+  .card-foot{display:flex;justify-content:space-between;align-items:center;gap:4px 10px;flex-wrap:wrap;font-size:12px;color:var(--faint)}
+  .card-foot span:last-child{margin-left:auto;text-align:right;overflow-wrap:anywhere}
+  .card-note{font-size:12.5px;color:var(--muted);background:#f8fafc;border-radius:8px;padding:6px 9px;border:1px dashed var(--line)}
+
+  /* ---------- 表格视图 ---------- */
+  .table-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+  .table-scroll{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:960px}
+  thead th{background:#f8fafc;text-align:left;font-size:12.5px;color:var(--muted);font-weight:700;padding:11px 14px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0}
+  tbody td{padding:11px 14px;border-bottom:1px solid #f0f2f5;vertical-align:middle}
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr:hover{background:#fafcfc}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  tr.row-low{background:#fffbeb} tr.row-low:hover{background:#fef6dd}
+  tr.row-out{background:#fef2f2} tr.row-out:hover{background:#fde8e8}
+  .cell-name{font-weight:650}
+  .cell-sku{color:var(--muted);font-size:12.5px}
+  .stock-num{font-weight:750;font-variant-numeric:tabular-nums}
+  tr.row-low .stock-num{color:var(--low)} tr.row-out .stock-num{color:var(--out)}
+
+  /* ---------- 状态/空态 ---------- */
+  .state-box{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);
+    padding:56px 24px;text-align:center;color:var(--muted)}
+  .state-box .ico{width:52px;height:52px;border-radius:50%;background:var(--brand-soft);color:var(--brand);display:inline-flex;align-items:center;justify-content:center;margin-bottom:14px}
+  .state-box .ico svg{width:26px;height:26px}
+  .state-box h3{color:var(--ink);font-size:16px;margin-bottom:6px}
+  .state-box p{font-size:13.5px;max-width:440px;margin:0 auto 18px}
+  .spinner{width:34px;height:34px;border:3px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:rot .8s linear infinite;margin:0 auto 16px}
+
+  footer{margin-top:30px;text-align:center;color:var(--faint);font-size:12.5px;line-height:1.8}
+
+  @media (max-width:900px){
+    .stats{grid-template-columns:repeat(3,1fr)}
+  }
+  @media (max-width:640px){
+    .wrap{padding:16px 12px 36px}
+    .stats{grid-template-columns:repeat(2,1fr);gap:9px}
+    .stat{padding:12px 13px} .stat .value{font-size:22px}
+    .stats .stat:last-child{grid-column:span 2}
+    .topbar{align-items:stretch}
+    .top-actions{width:100%;gap:8px}
+    .sync-time{flex:1 1 100%;text-align:center}
+    .switch-wrap{flex:1 1 100%;min-width:0;justify-content:center}
+    #refreshBtn{flex:1 1 100%;min-width:0;justify-content:center}
+    .result-count{margin-left:0;width:100%}
+    select{max-width:none;flex:1 1 45%}
+    .seg{flex:1 1 100%} .seg button{flex:1;justify-content:center}
+    .card-foot span:last-child{flex:1 1 100%;margin-left:0;text-align:right}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="topbar">
+    <div class="brand">
+      <h1>
+        <span class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>
+        </span>
+        <span id="boardTitle">库存实时看板</span>
+      </h1>
+      <div class="sub">
+        <span class="dot wait" id="statusDot"></span>
+        <span id="statusText">正在连接数据源…</span>
+        <span id="sourceText"></span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="sync-time" id="syncTime">最近同步：--</span>
+      <label class="switch-wrap" title="开启后按设定间隔自动刷新">
+        <span class="switch"><input type="checkbox" id="autoToggle" checked><span class="slider"></span></span>
+        自动刷新
+      </label>
+      <button class="btn primary" id="refreshBtn">
+        <span class="spin"></span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        立即刷新
+      </button>
+    </div>
+  </header>
+
+  <section class="stats" id="stats"></section>
+
+  <section class="toolbar">
+    <div class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+      <input type="search" id="searchInput" placeholder="搜索商品名 / SKU / 规格 / 备注…" autocomplete="off">
+    </div>
+    <select id="warehouseFilter" aria-label="按仓库筛选"></select>
+    <select id="categoryFilter" aria-label="按品类筛选"></select>
+    <select id="statusFilter" aria-label="按状态筛选">
+      <option value="all">全部状态</option>
+      <option value="ok">充足</option>
+      <option value="low">偏低</option>
+      <option value="out">缺货</option>
+    </select>
+    <div class="seg" role="group" aria-label="视图切换">
+      <button data-view="group" class="active">分组视图</button>
+      <button data-view="table">表格视图</button>
+    </div>
+    <span class="result-count" id="resultCount"></span>
+  </section>
+
+  <div class="banner" id="banner">
+    <span id="bannerText"></span>
+    <button class="b-close" id="bannerClose" aria-label="关闭">×</button>
+  </div>
+
+  <main id="content"></main>
+
+  <footer>
+    数据来自在线表格 / CSV 文件，页面按设定间隔自动拉取，无需登录即可查看。<br>
+    库存状态由“库存数量”与“预警阈值”自动判定；修改数据源后，等待一个刷新周期或点“立即刷新”即可更新。
+  </footer>
+</div>
+
+<script src="config.js"></script>
+<script>
+(function(){
+  "use strict";
+  var CFG = window.INVENTORY_CONFIG || {};
+  CFG = Object.assign({
+    dataSource:'local', localCsvUrl:'data/inventory.csv', csvUrl:'', proxyUrl:'/api/inventory',
+    refreshIntervalMs:60000, autoRefresh:true, defaultThreshold:10, title:'库存实时看板'
+  }, CFG);
+
+  document.getElementById('boardTitle').textContent = CFG.title;
+  document.title = CFG.title;
+
+  var state = {
+    rows: [], filtered: [], view: 'group',
+    auto: !!CFG.autoRefresh, timer: null,
+    loading: false, lastOk: null, lastError: null,
+    filters: { q:'', warehouse:'all', category:'all', status:'all' }
+  };
+
+  var $ = function(id){ return document.getElementById(id); };
+  var content = $('content'), statsEl = $('stats'), banner = $('banner'), bannerText = $('bannerText');
+
+  /* ---------------- 工具函数 ---------------- */
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  function num(v){
+    if(v == null) return NaN;
+    var n = parseFloat(String(v).replace(/[,，\s件个套箱张米]/g,''));
+    return isNaN(n) ? NaN : n;
+  }
+  function fmtInt(n){ return isNaN(n) ? '—' : n.toLocaleString('zh-CN'); }
+  function pad(n){ return String(n).padStart(2,'0'); }
+  function fmtClock(d){ return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); }
+  function fmtUpdated(s){
+    s = String(s || '').trim();
+    if(!s) return '';
+    return s.replace('T',' ').slice(0,16);
+  }
+  function debounce(fn, wait){
+    var t; return function(){ var a=arguments, self=this; clearTimeout(t); t=setTimeout(function(){ fn.apply(self,a); }, wait); };
+  }
+
+  /* ---------------- CSV 解析（支持引号/逗号/换行/BOM） ---------------- */
+  function parseCSV(text){
+    text = String(text).replace(/^\uFEFF/, '');
+    var rows = [], row = [], field = '', inQ = false;
+    for(var i=0;i<text.length;i++){
+      var c = text[i];
+      if(inQ){
+        if(c === '"'){
+          if(text[i+1] === '"'){ field += '"'; i++; }
+          else inQ = false;
+        } else field += c;
+      } else if(c === '"'){
+        inQ = true;
+      } else if(c === ','){
+        row.push(field); field = '';
+      } else if(c === '\n'){
+        row.push(field); rows.push(row); row = []; field = '';
+      } else if(c === '\r'){
+        if(text[i+1] !== '\n'){ row.push(field); rows.push(row); row = []; field = ''; }
+      } else field += c;
+    }
+    if(field !== '' || row.length){ row.push(field); rows.push(row); }
+    return rows.filter(function(r){ return r.some(function(v){ return String(v).trim() !== ''; }); });
+  }
+
+  var HEADER_MAP = {
+    sku:['sku','编码','货号','商品编码','商品编号','款号','编号'],
+    name:['name','商品名称','品名','名称','产品名称','商品','货品名称'],
+    category:['category','品类','分类','类别','商品分类','类目'],
+    warehouse:['warehouse','仓库','库房','仓','仓库名称','发货仓'],
+    color:['color','颜色','色彩'],
+    size:['size','尺码','规格尺码','尺寸','号型'],
+    spec:['spec','规格','型号','规格型号','颜色尺码'],
+    stock:['stock','库存','库存数量','数量','现货','可用库存','库存数'],
+    threshold:['threshold','预警阈值','低库存阈值','阈值','安全库存','最低库存','预警线'],
+    statusRaw:['status','状态','库存状态','商品状态'],
+    updatedAt:['updated_at','更新时间','最后更新','最后更新时间','数据更新时间','更新日期'],
+    note:['note','备注','说明','注释','备注信息']
+  };
+
+  function findCol(headers, keys){
+    var lower = headers.map(function(h){ return h.trim().toLowerCase(); });
+    for(var k=0;k<keys.length;k++){
+      var key = keys[k].toLowerCase();
+      for(var i=0;i<lower.length;i++){ if(lower[i] === key) return i; }
+    }
+    for(var k2=0;k2<keys.length;k2++){
+      var key2 = keys[k2].toLowerCase();
+      for(var j=0;j<lower.length;j++){ if(lower[j].indexOf(key2) !== -1) return j; }
+    }
+    return -1;
+  }
+
+  function normStatus(s){
+    s = String(s || '').trim().toLowerCase();
+    if(!s) return null;
+    if(s.indexOf('缺货') !== -1 || s.indexOf('断货') !== -1 || s.indexOf('售罄') !== -1 ||
+       s === 'out' || s.indexOf('out of') !== -1 || s === 'sold out' || s === '0') return 'out';
+    if(s.indexOf('低') !== -1 || s.indexOf('紧张') !== -1 || s.indexOf('预警') !== -1 ||
+       s.indexOf('不足') !== -1 || s.indexOf('low') !== -1 || s.indexOf('warning') !== -1) return 'low';
+    if(s.indexOf('充足') !== -1 || s.indexOf('正常') !== -1 || s.indexOf('现货') !== -1 ||
+       s.indexOf('in stock') !== -1 || s === 'ok' || s.indexOf('good') !== -1) return 'ok';
+    return null;
+  }
+
+  function normalize(matrix){
+    if(!matrix || matrix.length < 2) throw new Error('CSV 没有数据行（至少需要表头 + 1 行数据）');
+    var headers = matrix[0];
+    var idx = {};
+    Object.keys(HEADER_MAP).forEach(function(field){ idx[field] = findCol(headers, HEADER_MAP[field]); });
+
+    if(idx.name === -1 && idx.sku === -1) throw new Error('未找到“商品名称”或“SKU/编码”列，请对照 README 检查表头');
+
+    var out = [];
+    for(var r=1;r<matrix.length;r++){
+      var line = matrix[r];
+      var get = function(f){ return idx[f] >= 0 ? (line[idx[f]] || '') : ''; };
+      var name = String(get('name')).trim();
+      var sku = String(get('sku')).trim();
+      if(!name && !sku) continue;
+
+      var stock = num(get('stock'));
+      var threshold = num(get('threshold'));
+      if(isNaN(threshold)) threshold = num(CFG.defaultThreshold);
+      if(isNaN(threshold)) threshold = 0;
+
+      var status = normStatus(get('statusRaw'));
+      if(!status){
+        if(!isNaN(stock)){
+          if(stock <= 0) status = 'out';
+          else if(threshold > 0 && stock <= threshold) status = 'low';
+          else status = 'ok';
+        } else status = 'ok';
+      }
+
+      var color = String(get('color')).trim();
+      var size = String(get('size')).trim();
+      var rawSpec = String(get('spec')).trim();
+      // 新版 color/size 两列优先；旧版 spec 单字段回退
+      var specDisplay = [color, size].filter(Boolean).join(' ') || rawSpec || '—';
+
+      out.push({
+        sku: sku || '—',
+        name: name || sku,
+        category: String(get('category')).trim() || '未分类',
+        warehouse: String(get('warehouse')).trim() || '未分组',
+        color: color,
+        size: size,
+        spec: specDisplay,
+        stock: stock,
+        threshold: threshold,
+        status: status,
+        updatedAt: String(get('updatedAt')).trim(),
+        note: String(get('note')).trim()
+      });
+    }
+    if(!out.length) throw new Error('CSV 中没有有效数据行');
+    return out;
+  }
+
+  /* ---------------- 数据加载 ---------------- */
+  function currentUrl(){
+    var u;
+    if(CFG.dataSource === 'url') u = CFG.csvUrl;
+    else if(CFG.dataSource === 'proxy') u = CFG.proxyUrl;
+    else u = CFG.localCsvUrl;
+    if(!u) throw new Error('未配置数据源地址（config.js 中 csvUrl / localCsvUrl）');
+    var sep = u.indexOf('?') === -1 ? '?' : '&';
+    return u + sep + '_t=' + Date.now();
+  }
+
+  function loadData(silent){
+    if(state.loading) return Promise.resolve();
+    state.loading = true;
+    $('refreshBtn').classList.add('loading');
+    setStatus('wait', '正在同步数据…');
+
+    var controller = new AbortController();
+    var timer = setTimeout(function(){ controller.abort(); }, 15000);
+
+    return fetch(currentUrl(), { signal: controller.signal, cache: 'no-store' })
+      .then(function(resp){
+        if(!resp.ok) throw new Error('HTTP ' + resp.status + ' ' + resp.statusText);
+        return resp.text();
+      })
+      .then(function(text){
+        clearTimeout(timer);
+        var rows = normalize(parseCSV(text));
+        state.rows = rows;
+        state.lastOk = new Date();
+        state.lastError = null;
+        hideBanner();
+        setStatus('ok', '已同步 ' + rows.length + ' 条库存');
+        $('syncTime').textContent = '最近同步：' + fmtClock(state.lastOk);
+        fillFilters();
+        applyFilters();
+        renderAll();
+      })
+      .catch(function(err){
+        clearTimeout(timer);
+        state.lastError = err;
+        setStatus('err', '同步失败：' + err.message);
+        if(state.rows.length){
+          showBanner('数据同步失败（' + err.message + '），当前显示的是上次成功加载的数据。');
+          renderAll();
+        } else {
+          renderError(err);
+        }
+      })
+      .finally(function(){
+        state.loading = false;
+        $('refreshBtn').classList.remove('loading');
+      });
+  }
+
+  function setStatus(kind, text){
+    var dot = $('statusDot'), st = $('statusText');
+    dot.className = 'dot ' + kind;
+    st.textContent = text;
+    var src = CFG.dataSource === 'url' ? '在线表格直链' : (CFG.dataSource === 'proxy' ? '代理接口' : '本地 CSV');
+    $('sourceText').textContent = '· 数据源：' + src;
+  }
+
+  function showBanner(msg){ bannerText.textContent = msg; banner.classList.add('show'); }
+  function hideBanner(){ banner.classList.remove('show'); }
+
+  /* ---------------- 筛选 ---------------- */
+  function uniqueSorted(key){
+    var map = {};
+    state.rows.forEach(function(r){ map[r[key]] = 1; });
+    return Object.keys(map).sort(function(a,b){ return a.localeCompare(b, 'zh-CN'); });
+  }
+
+  function fillFilters(){
+    fillSelect('warehouseFilter', uniqueSorted('warehouse'), '全部仓库', state.filters.warehouse);
+    fillSelect('categoryFilter', uniqueSorted('category'), '全部品类', state.filters.category);
+  }
+  function fillSelect(id, values, allLabel, current){
+    var sel = $(id);
+    var html = '<option value="all">' + allLabel + '</option>';
+    values.forEach(function(v){ html += '<option value="' + esc(v) + '">' + esc(v) + '</option>'; });
+    sel.innerHTML = html;
+    sel.value = values.indexOf(current) !== -1 || current === 'all' ? current : 'all';
+    state.filters[id === 'warehouseFilter' ? 'warehouse' : 'category'] = sel.value;
+  }
+
+  function applyFilters(){
+    var f = state.filters;
+    var q = f.q.trim().toLowerCase();
+    state.filtered = state.rows.filter(function(r){
+      if(f.warehouse !== 'all' && r.warehouse !== f.warehouse) return false;
+      if(f.category !== 'all' && r.category !== f.category) return false;
+      if(f.status !== 'all' && r.status !== f.status) return false;
+      if(q){
+        var hay = [r.name, r.sku, r.spec, r.color, r.size, r.note, r.category, r.warehouse].join(' ').toLowerCase();
+        if(hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+    $('resultCount').textContent = '显示 ' + state.filtered.length + ' / ' + state.rows.length + ' 条';
+  }
+
+  /* ---------------- 统计 ---------------- */
+  function renderStats(){
+    var totalStock = 0, out = 0, low = 0, wh = {};
+    state.rows.forEach(function(r){
+      if(!isNaN(r.stock)) totalStock += r.stock;
+      if(r.status === 'out') out++;
+      else if(r.status === 'low') low++;
+      wh[r.warehouse] = 1;
+    });
+    var cards = [
+      {label:'SKU 总数', value:fmtInt(state.rows.length), cls:'brand'},
+      {label:'库存总量', value:fmtInt(totalStock), cls:''},
+      {label:'缺货', value:fmtInt(out), cls:'danger'},
+      {label:'库存偏低', value:fmtInt(low), cls:'warn'},
+      {label:'仓库数量', value:fmtInt(Object.keys(wh).length), cls:''}
+    ];
+    statsEl.innerHTML = cards.map(function(c){
+      return '<div class="stat ' + c.cls + '"><div class="label">' + c.label + '</div><div class="value">' + c.value + '</div></div>';
+    }).join('');
+  }
+
+  /* ---------------- 分组视图 ---------------- */
+  function statusBadge(s){
+    if(s === 'out') return '<span class="badge out">缺货</span>';
+    if(s === 'low') return '<span class="badge low">偏低</span>';
+    return '<span class="badge ok">充足</span>';
+  }
+
+  function stockCard(r){
+    var pct = 0;
+    if(!isNaN(r.stock) && r.threshold > 0){
+      pct = Math.max(0, Math.min(100, r.stock / r.threshold * 100));
+    } else if(!isNaN(r.stock) && r.stock > 0){
+      pct = 100;
+    }
+    var cls = r.status === 'out' ? 'is-out' : (r.status === 'low' ? 'is-low' : '');
+    var updated = fmtUpdated(r.updatedAt);
+    return '' +
+      '<article class="stock-card ' + cls + '">' +
+        '<div class="card-top"><div class="card-name">' + esc(r.name) + '</div>' + statusBadge(r.status) + '</div>' +
+        '<div class="card-sku">' + esc(r.sku) + ' · ' + esc(r.spec) + '</div>' +
+        '<div class="card-stock"><span class="num">' + (isNaN(r.stock) ? '—' : fmtInt(r.stock)) + '</span><span class="lbl">可用库存</span></div>' +
+        '<div class="bar"><i style="width:' + pct.toFixed(1) + '%"></i></div>' +
+        '<div class="card-foot"><span>预警线 ' + fmtInt(r.threshold) + '</span><span>' + (updated ? esc(updated) + ' 更新' : '') + '</span></div>' +
+        (r.note ? '<div class="card-note">' + esc(r.note) + '</div>' : '') +
+      '</article>';
+  }
+
+  function renderGroup(){
+    if(!state.filtered.length){ renderEmpty(); return; }
+    var byWh = {};
+    state.filtered.forEach(function(r){
+      if(!byWh[r.warehouse]) byWh[r.warehouse] = {};
+      if(!byWh[r.warehouse][r.category]) byWh[r.warehouse][r.category] = [];
+      byWh[r.warehouse][r.category].push(r);
+    });
+    var whNames = Object.keys(byWh).sort(function(a,b){ return a.localeCompare(b,'zh-CN'); });
+    var html = '';
+    whNames.forEach(function(wh){
+      var items = [];
+      Object.keys(byWh[wh]).forEach(function(cat){ items = items.concat(byWh[wh][cat]); });
+      var outN = items.filter(function(r){return r.status==='out';}).length;
+      var lowN = items.filter(function(r){return r.status==='low';}).length;
+      var totalStock = items.reduce(function(s,r){ return s + (isNaN(r.stock)?0:r.stock); },0);
+      html += '<section class="wh-group">' +
+        '<div class="wh-head">' +
+          '<div class="wh-name"><span class="wh-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-6 9 6v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9z"/><path d="M9 21V12h6v9"/></svg></span>' + esc(wh) +
+          '<span class="wh-meta">' + items.length + ' 个 SKU · 库存 ' + fmtInt(totalStock) + '</span></div>' +
+          '<div class="wh-chips">' +
+            (outN ? '<span class="chip out">缺货 ' + outN + '</span>' : '') +
+            (lowN ? '<span class="chip low">偏低 ' + lowN + '</span>' : '') +
+            (!outN && !lowN ? '<span class="chip ok">全部充足</span>' : '') +
+          '</div>' +
+        '</div>';
+      var cats = Object.keys(byWh[wh]).sort(function(a,b){ return a.localeCompare(b,'zh-CN'); });
+      cats.forEach(function(cat){
+        var list = byWh[wh][cat].slice().sort(function(a,b){
+          var order = {out:0, low:1, ok:2};
+          if(order[a.status] !== order[b.status]) return order[a.status] - order[b.status];
+          return (isNaN(a.stock)?0:a.stock) - (isNaN(b.stock)?0:b.stock);
+        });
+        html += '<div class="cat-block"><div class="cat-title">' + esc(cat) + '<span class="cnt">' + list.length + ' 项</span></div>' +
+          '<div class="card-grid">' + list.map(stockCard).join('') + '</div></div>';
+      });
+      html += '</section>';
+    });
+    content.innerHTML = html;
+  }
+
+  /* ---------------- 表格视图 ---------------- */
+  function renderTable(){
+    if(!state.filtered.length){ renderEmpty(); return; }
+    var rows = state.filtered.slice().sort(function(a,b){
+      var order = {out:0, low:1, ok:2};
+      if(order[a.status] !== order[b.status]) return order[a.status] - order[b.status];
+      return a.warehouse.localeCompare(b.warehouse,'zh-CN') || a.category.localeCompare(b.category,'zh-CN');
+    });
+    // 有 color/size 拆分列时显示「颜色 / 尺码」两列；否则回退为单列「规格」
+    var hasSplit = rows.some(function(r){ return r.color || r.size; });
+    var specHead = hasSplit ? '<th>颜色</th><th>尺码</th>' : '<th>规格</th>';
+    var html = '<div class="table-card"><div class="table-scroll"><table>' +
+      '<thead><tr>' +
+        '<th>仓库</th><th>品类</th><th>商品</th><th>SKU</th>' + specHead +
+        '<th class="num">库存</th><th class="num">预警线</th><th>状态</th><th>更新时间</th><th>备注</th>' +
+      '</tr></thead><tbody>';
+    rows.forEach(function(r){
+      var rowCls = r.status === 'out' ? 'row-out' : (r.status === 'low' ? 'row-low' : '');
+      var specCells = hasSplit
+        ? (r.color || r.size
+            ? '<td>' + esc(r.color) + '</td><td>' + esc(r.size) + '</td>'
+            : '<td colspan="2">' + esc(r.spec) + '</td>')
+        : '<td>' + esc(r.spec) + '</td>';
+      html += '<tr class="' + rowCls + '">' +
+        '<td>' + esc(r.warehouse) + '</td>' +
+        '<td>' + esc(r.category) + '</td>' +
+        '<td class="cell-name">' + esc(r.name) + '</td>' +
+        '<td class="cell-sku">' + esc(r.sku) + '</td>' +
+        specCells +
+        '<td class="num stock-num">' + (isNaN(r.stock) ? '—' : fmtInt(r.stock)) + '</td>' +
+        '<td class="num">' + fmtInt(r.threshold) + '</td>' +
+        '<td>' + statusBadge(r.status) + '</td>' +
+        '<td class="cell-sku">' + esc(fmtUpdated(r.updatedAt) || '—') + '</td>' +
+        '<td class="cell-sku">' + esc(r.note || '—') + '</td>' +
+      '</tr>';
+    });
+    html += '</tbody></table></div></div>';
+    content.innerHTML = html;
+  }
+
+  function renderEmpty(){
+    content.innerHTML = '<div class="state-box"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></div>' +
+      '<h3>没有符合条件的商品</h3><p>试试清空搜索关键词，或切换仓库 / 品类 / 状态筛选条件。</p></div>';
+  }
+
+  function renderLoading(){
+    content.innerHTML = '<div class="state-box"><div class="spinner"></div><h3>正在加载库存数据…</h3><p>首次加载可能需要几秒钟</p></div>';
+  }
+
+  function renderError(err){
+    content.innerHTML = '<div class="state-box"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16.5v.5"/></svg></div>' +
+      '<h3>库存数据加载失败</h3><p>' + esc(err.message) + '<br>请确认数据源地址可访问；若使用在线表格，需为“任何人可查看”的公开链接，且允许跨域访问（可改用 proxy.py 代理）。</p>' +
+      '<button class="btn primary" onclick="document.getElementById(\'refreshBtn\').click()">重新加载</button></div>';
+  }
+
+  function renderAll(){
+    renderStats();
+    if(state.view === 'table') renderTable(); else renderGroup();
+  }
+
+  /* ---------------- 自动刷新 ---------------- */
+  function setupTimer(){
+    clearInterval(state.timer);
+    if(state.auto && CFG.refreshIntervalMs > 0){
+      state.timer = setInterval(function(){
+        if(document.visibilityState === 'visible') loadData(true);
+      }, CFG.refreshIntervalMs);
+    }
+  }
+
+  /* ---------------- 事件绑定 ---------------- */
+  $('refreshBtn').addEventListener('click', function(){ loadData(false); });
+  $('autoToggle').checked = state.auto;
+  $('autoToggle').addEventListener('change', function(e){
+    state.auto = e.target.checked;
+    setupTimer();
+    if(state.auto) loadData(true);
+  });
+  $('bannerClose').addEventListener('click', hideBanner);
+
+  $('searchInput').addEventListener('input', debounce(function(e){
+    state.filters.q = e.target.value;
+    applyFilters(); renderAll();
+  }, 180));
+
+  $('warehouseFilter').addEventListener('change', function(e){
+    state.filters.warehouse = e.target.value; applyFilters(); renderAll();
+  });
+  $('categoryFilter').addEventListener('change', function(e){
+    state.filters.category = e.target.value; applyFilters(); renderAll();
+  });
+  $('statusFilter').addEventListener('change', function(e){
+    state.filters.status = e.target.value; applyFilters(); renderAll();
+  });
+
+  document.querySelectorAll('.seg button').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      document.querySelectorAll('.seg button').forEach(function(b){ b.classList.remove('active'); });
+      btn.classList.add('active');
+      state.view = btn.getAttribute('data-view');
+      renderAll();
+    });
+  });
+
+  document.addEventListener('visibilitychange', function(){
+    if(document.visibilityState === 'visible' && state.auto) loadData(true);
+  });
+
+  /* ---------------- 启动 ---------------- */
+  // 支持 URL 参数指定初始视图：?view=table 或 ?view=group
+  (function initView(){
+    var v = new URLSearchParams(location.search).get('view');
+    if(v === 'table' || v === 'group'){
+      state.view = v;
+      document.querySelectorAll('.seg button').forEach(function(b){
+        b.classList.toggle('active', b.getAttribute('data-view') === v);
+      });
+    }
+  })();
+  renderLoading();
+  setupTimer();
+  loadData(false);
+})();
+</script>
+</body>
+</html>
